@@ -25,11 +25,42 @@ export function refang(input: string): string {
 const IPV4_RE =
   /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
 
-const IPV6_RE =
-  /\b(?:[A-F0-9]{1,4}:){2,7}[A-F0-9]{1,4}\b|\b(?:[A-F0-9]{1,4}:){1,7}:\b/gi;
+// IPv6 (incl. compressed "::" forms). Lookarounds prevent matching a partial
+// address or a fragment inside a longer token; branches are ordered so tail
+// hextets are consumed before the bare "…::" form to avoid truncated matches.
+const IPV6_RE = new RegExp(
+  "(?<![0-9A-Fa-f:.])(?:" +
+    "(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}" +
+    "|(?:[0-9A-Fa-f]{1,4}:){1,7}:[0-9A-Fa-f]{1,4}" +
+    "|(?:[0-9A-Fa-f]{1,4}:){1,6}(?::[0-9A-Fa-f]{1,4}){1,6}" +
+    "|(?:[0-9A-Fa-f]{1,4}:){1,7}:" +
+    "|::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4}" +
+    ")(?![0-9A-Fa-f:.])",
+  "gi",
+);
 
-// Matches http/https/ftp URLs (also stops at markdown backticks / emphasis)
-const URL_RE = /\b(?:https?|ftp):\/\/[^\s<>"'`)\]]+/gi;
+// Tighter URL matcher, assembled from named parts for readability.
+// Requires a *valid authority* (domain with a real TLD, IPv4, or bracketed
+// IPv6) instead of grabbing everything after "://". Also supports optional
+// userinfo and port, and a constrained path/query/fragment that stops at
+// whitespace, quotes, brackets, and markdown backticks/emphasis.
+const URL_SCHEME = "(?:https?|ftp)://";
+const URL_USERINFO = "(?:[^\\s/@]{1,256}@)?";
+const URL_HOST =
+  "(?:" +
+  // IPv4
+  "(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)" +
+  // bracketed IPv6
+  "|\\[[0-9A-Fa-f:]{2,45}\\]" +
+  // domain name requiring a valid TLD (2-24 alpha chars)
+  "|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}" +
+  ")";
+const URL_PORT = "(?::\\d{1,5})?";
+const URL_PATH = "(?:[/?#][^\\s<>\"'`)\\]}]*)?";
+const URL_RE = new RegExp(
+  "\\b" + URL_SCHEME + URL_USERINFO + URL_HOST + URL_PORT + URL_PATH,
+  "gi",
+);
 
 // Domain / hostname. Requires a known-ish TLD (2+ alpha chars).
 const DOMAIN_RE =
@@ -165,16 +196,22 @@ export function extractIndicators(rawText: string): ExtractedIndicator[] {
   const text = refang(rawText ?? "");
   const collector: Collector = new Map();
 
-  // URLs first so we can capture their host as a domain too.
+  // URLs first so we can also classify their authority (host) as ip/domain.
   for (const m of text.matchAll(URL_RE)) {
     const url = m[0].replace(/[.,;:'"`)\]]+$/, "");
-    add(collector, "url", url, snippet(text, m.index ?? 0, url.length));
+    const ctx = snippet(text, m.index ?? 0, url.length);
+    add(collector, "url", url, ctx);
     try {
-      const host = new URL(url).hostname;
-      if (host && !/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
-        if (!DOMAIN_STOPLIST.has(host.toLowerCase())) {
-          add(collector, "domain", host, snippet(text, m.index ?? 0, url.length));
+      const host = new URL(url).hostname; // e.g. "[2001:db8::1]" for IPv6
+      if (host.startsWith("[") && host.endsWith("]")) {
+        const ip6 = host.slice(1, -1);
+        if (ip6.length >= 5 && ip6.split(":").filter(Boolean).length >= 2) {
+          add(collector, "ip", ip6, ctx);
         }
+      } else if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+        if (!isPrivateOrTrivialIp(host)) add(collector, "ip", host, ctx);
+      } else if (host && !DOMAIN_STOPLIST.has(host.toLowerCase())) {
+        add(collector, "domain", host, ctx);
       }
     } catch {
       /* ignore malformed */
@@ -190,7 +227,9 @@ export function extractIndicators(rawText: string): ExtractedIndicator[] {
 
   for (const m of text.matchAll(IPV6_RE)) {
     const ip = m[0];
-    if (ip.includes(":") && ip.length >= 5) {
+    // Require at least two hextet groups so single-group / loopback noise
+    // (e.g. "::1", "abcd::", "foo::bar") is not treated as an indicator.
+    if (ip.length >= 5 && ip.split(":").filter(Boolean).length >= 2) {
       add(collector, "ip", ip, snippet(text, m.index ?? 0, ip.length));
     }
   }
