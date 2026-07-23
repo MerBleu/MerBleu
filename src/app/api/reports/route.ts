@@ -4,7 +4,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import { getCurrentUser } from "@/lib/auth";
 import { paths } from "@/lib/db";
-import { extractPdfText } from "@/lib/pdf";
+import { detectFileKind, extractReportText } from "@/lib/extract";
 import { extractIndicators } from "@/lib/ioc";
 import { createReportWithIndicators, listReports } from "@/lib/reports";
 
@@ -35,19 +35,17 @@ export async function POST(req: Request) {
 
   if (!(file instanceof File)) {
     return NextResponse.json(
-      { error: "PDF 파일을 업로드하세요." },
+      { error: "PDF 또는 Markdown 파일을 업로드하세요." },
       { status: 400 },
     );
   }
   if (!title) {
     return NextResponse.json({ error: "제목을 입력하세요." }, { status: 400 });
   }
-  const isPdf =
-    file.type === "application/pdf" ||
-    file.name.toLowerCase().endsWith(".pdf");
-  if (!isPdf) {
+  const kindMeta = detectFileKind(file.name, file.type);
+  if (!kindMeta) {
     return NextResponse.json(
-      { error: "PDF 형식의 파일만 등록할 수 있습니다." },
+      { error: "PDF 또는 Markdown(.md) 형식의 파일만 등록할 수 있습니다." },
       { status: 400 },
     );
   }
@@ -61,12 +59,12 @@ export async function POST(req: Request) {
   const buffer = Buffer.from(await file.arrayBuffer());
 
   // Persist the original file.
-  const storedFilename = `${randomUUID()}.pdf`;
+  const storedFilename = `${randomUUID()}.${kindMeta.extension}`;
   await fs.mkdir(paths.UPLOAD_DIR, { recursive: true });
   await fs.writeFile(path.join(paths.UPLOAD_DIR, storedFilename), buffer);
 
   // Extract text and auto-detect indicators.
-  const { text } = await extractPdfText(buffer);
+  const text = await extractReportText(buffer, kindMeta.kind);
   const indicators = extractIndicators(text);
 
   const reportId = createReportWithIndicators(
@@ -80,7 +78,7 @@ export async function POST(req: Request) {
       original_filename: file.name,
       stored_filename: storedFilename,
       file_size: file.size,
-      mime_type: file.type || "application/pdf",
+      mime_type: file.type || kindMeta.mimeType,
       text_length: text.length,
       created_by: user.id,
     },

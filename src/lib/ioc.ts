@@ -12,7 +12,11 @@ export function refang(input: string): string {
     .replace(/\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|\s+dot\s+/gi, ".")
     .replace(/\[:\]|\(:\)/g, ":")
     .replace(/\[@\]|\(@\)|\[at\]|\(at\)/gi, "@")
-    .replace(/h[x*]+ps?:\/\//gi, (m) => (m.length > 8 ? "https://" : "http://"))
+    .replace(/h[x*]{1,3}ps?:\/\//gi, (m) =>
+      m.replace(/:\/\/$/, "").toLowerCase().endsWith("s")
+        ? "https://"
+        : "http://",
+    )
     .replace(/hxxp/gi, "http");
 }
 
@@ -24,8 +28,8 @@ const IPV4_RE =
 const IPV6_RE =
   /\b(?:[A-F0-9]{1,4}:){2,7}[A-F0-9]{1,4}\b|\b(?:[A-F0-9]{1,4}:){1,7}:\b/gi;
 
-// Matches http/https/ftp URLs
-const URL_RE = /\b(?:https?|ftp):\/\/[^\s<>"')\]]+/gi;
+// Matches http/https/ftp URLs (also stops at markdown backticks / emphasis)
+const URL_RE = /\b(?:https?|ftp):\/\/[^\s<>"'`)\]]+/gi;
 
 // Domain / hostname. Requires a known-ish TLD (2+ alpha chars).
 const DOMAIN_RE =
@@ -163,7 +167,7 @@ export function extractIndicators(rawText: string): ExtractedIndicator[] {
 
   // URLs first so we can capture their host as a domain too.
   for (const m of text.matchAll(URL_RE)) {
-    const url = m[0].replace(/[.,;:'")\]]+$/, "");
+    const url = m[0].replace(/[.,;:'"`)\]]+$/, "");
     add(collector, "url", url, snippet(text, m.index ?? 0, url.length));
     try {
       const host = new URL(url).hostname;

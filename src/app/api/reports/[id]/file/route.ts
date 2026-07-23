@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import { getCurrentUser } from "@/lib/auth";
 import { paths } from "@/lib/db";
 import { getReport } from "@/lib/reports";
+import { contentTypeForStored } from "@/lib/extract";
 
 export async function GET(
   req: Request,
@@ -30,11 +31,15 @@ export async function GET(
   const url = new URL(req.url);
   const disposition = url.searchParams.get("download") ? "attachment" : "inline";
   const encodedName = encodeURIComponent(report.original_filename);
+  const contentType = contentTypeForStored(
+    report.stored_filename,
+    report.mime_type,
+  );
 
   return new NextResponse(new Uint8Array(data), {
     status: 200,
     headers: {
-      "Content-Type": "application/pdf",
+      "Content-Type": contentType,
       "Content-Disposition": `${disposition}; filename*=UTF-8''${encodedName}`,
       "Content-Length": String(data.length),
     },

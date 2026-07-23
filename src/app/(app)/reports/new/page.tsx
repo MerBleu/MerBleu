@@ -15,8 +15,15 @@ export default function NewReportPage() {
   function pickFile(f: File | null) {
     setError(null);
     if (!f) return;
-    if (!f.name.toLowerCase().endsWith(".pdf") && f.type !== "application/pdf") {
-      setError("PDF 형식의 파일만 등록할 수 있습니다.");
+    const name = f.name.toLowerCase();
+    const ok =
+      f.type === "application/pdf" ||
+      name.endsWith(".pdf") ||
+      f.type === "text/markdown" ||
+      name.endsWith(".md") ||
+      name.endsWith(".markdown");
+    if (!ok) {
+      setError("PDF 또는 Markdown(.md) 형식의 파일만 등록할 수 있습니다.");
       return;
     }
     setFile(f);
@@ -26,7 +33,7 @@ export default function NewReportPage() {
     e.preventDefault();
     setError(null);
     if (!file) {
-      setError("PDF 파일을 선택하세요.");
+      setError("PDF 또는 Markdown 파일을 선택하세요.");
       return;
     }
     const form = new FormData(e.currentTarget);
@@ -55,7 +62,8 @@ export default function NewReportPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight">위협 보고서 등록</h1>
         <p className="mt-1 text-sm text-muted">
-          PDF 보고서를 업로드하면 IP·도메인·URL·해시·CVE를 자동으로 추출합니다.
+          PDF 또는 Markdown(.md) 보고서를 업로드하면 IP·도메인·URL·해시·CVE를
+          자동으로 추출합니다.
         </p>
       </div>
 
@@ -93,13 +101,15 @@ export default function NewReportPage() {
                 <p className="text-sm font-medium">
                   파일을 드래그하거나 클릭하여 선택
                 </p>
-                <p className="mt-1 text-xs text-muted">PDF · 최대 25MB</p>
+                <p className="mt-1 text-xs text-muted">
+                  PDF 또는 Markdown(.md) · 최대 25MB
+                </p>
               </div>
             )}
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/pdf,.pdf"
+              accept="application/pdf,.pdf,text/markdown,.md,.markdown"
               className="hidden"
               onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
             />

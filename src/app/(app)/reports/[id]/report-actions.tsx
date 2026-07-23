@@ -34,7 +34,7 @@ export default function ReportActions({ reportId }: { reportId: number }) {
         rel="noopener noreferrer"
         className="rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground transition hover:bg-surface-2"
       >
-        PDF 보기
+        원본 보기
       </a>
       <a
         href={`/api/reports/${reportId}/file?download=1`}
